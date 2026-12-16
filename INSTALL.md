@@ -93,11 +93,22 @@ OpenCode anchors the project at the nearest `.git`/`package.json` upward, so
 start opencode in the project root. Then run:
 
 ```
-/pipeline <task>     # or just /pipeline to use the brief in TASK.md
+/pipeline <task>             # or just /pipeline to use the brief in TASK.md
+
+/refine <task>               # interactively refine PLAN.md
+/pipeline-from-plan          # approve PLAN.md and start at implementation
 ```
 
 The orchestrator drives planner → implementer → verifier and reports. With no
 argument and no `TASK.md`, it stops and asks for a task.
+
+`relay-planner` is a visible primary agent rendered from the planner model and
+reasoning settings. It uses OpenCode’s native question tool for only blocking
+decisions. Running `/pipeline-from-plan` is the explicit approval to treat the
+current `PLAN.md` as immutable and dispatch the implementer directly. The
+command deliberately stays in the current session: running the orchestrator as
+a command child would exceed OpenCode V2’s default nesting depth when it
+launches the implementer. Use `/new` first if you want a fresh router context.
 
 Parallel supervision is on by default once the `watcher` agent is rendered;
 set `RELAY_SUPERVISE=off` to disable, `advisory` for canned nudges only,

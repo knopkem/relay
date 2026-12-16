@@ -15,8 +15,11 @@ the relevant one before changing behavior.
 ## Layout
 
 - `agent/*.md` — agent templates. They carry `__*_MODEL__` placeholders and
-  `# __<ROLE>_OPTIONS__` markers; never hardcode model ids.
-- `command/*.md` — slash commands (`/pipeline`).
+  `# __<ROLE>_OPTIONS__` markers; never hardcode model ids. A template may
+  reuse an existing role’s placeholders, as `relay-planner.md` does for the
+  planner.
+- `command/*.md` — slash commands (`/pipeline`, `/refine`,
+  `/pipeline-from-plan`).
 - `plugins/supervise.js` — `ask_supervisor`, canned advisories, prereview.
 - `plugins/loop-breaker.js`, `plugins/write-guard.js`,
   `plugins/serialize-task.js`, `plugins/compaction-ledger.js` — guards; keep
@@ -50,6 +53,13 @@ the relevant one before changing behavior.
 - `planner`, `implementer`, `verifier` and `watcher` are `hidden: true` so
   ordinary `build`/`plan` sessions never see them in the subagent catalog. The
   orchestrator still dispatches them by ID; keep the orchestrator visible.
+- `relay-planner` is the visible interactive planning front end. It reuses the
+  planner model settings, is not a pipeline guard role, and must not dispatch
+  the hidden pipeline subagents. `/pipeline` remains the one-shot route;
+  an initial `ENTRY: approved-plan` marker starts at implement and must never
+  dispatch the planner or rewrite `PLAN.md`. `/pipeline-from-plan` must stay in
+  the current session; a command-child orchestrator cannot launch its own
+  children under OpenCode V2’s default nesting depth.
 - Plain ESM `.js`, no build step. `@opencode/plugin` is the required runtime
   dependency for V2 definitions; do not add other dependencies without need.
 - Preserve the agents' terse voice contract when editing prompts.
@@ -67,5 +77,7 @@ New behavior needs a test in `plugins/tests/` that fails without the change.
 Mock the OpenCode client; do not require a running model or server.
 
 Manual end-to-end: in a scratch dir, open opencode and run `/pipeline <task>`;
-inspect `PLAN.md`, `HANDOFF.md` and `ISSUES.md`. Supervision logs to
-`.relay/supervise.jsonl` with `RELAY_SUPERVISE_DEBUG=1`.
+inspect `PLAN.md`, `HANDOFF.md` and `ISSUES.md`. Also run `/refine <task>` and
+`/pipeline-from-plan` to verify selective questioning and the implement-first
+entry. Supervision logs to `.relay/supervise.jsonl` with
+`RELAY_SUPERVISE_DEBUG=1`.

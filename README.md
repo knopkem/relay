@@ -27,6 +27,13 @@ opencode
 /pipeline Add OAuth token refresh to the auth module
 ```
 
+For interactive planning, use:
+
+```bash
+/refine Add OAuth token refresh to the auth module
+/pipeline-from-plan
+```
+
 ## How a run works
 
 ```
@@ -38,6 +45,12 @@ verifier    → ISSUES.md   → VERIFY: pass changed=app|tests|none / VERIFY: fa
 audit       → ISSUES.md   → AUDIT: pass / AUDIT: fail
 polisher    → ISSUES.md   → FIXED: ok / BLOCKED
 ```
+
+`/refine` uses the strong planner model interactively to produce or revise
+`PLAN.md`. Your later `/pipeline-from-plan` command is the explicit approval:
+it switches the current session to the orchestrator at implementation and
+skips the one-shot planner. Start a new session first when you want the router
+to begin without the planning conversation; `PLAN.md` remains on disk.
 
 **Mailbox protocol.** Full reports live at fixed paths in the target root
 (`PLAN.md`, `HANDOFF.md`, `ISSUES.md`); every subagent replies with a single
@@ -68,7 +81,9 @@ subagent runs at a time (`serialize-task`).
 
 | What | How |
 |---|---|
-| Run the pipeline | `/pipeline <task>` in the project root; without a task, `/pipeline` reads `TASK.md`. |
+| Run the one-shot pipeline | `/pipeline <task>` in the project root; without a task, `/pipeline` reads `TASK.md`. |
+| Refine a plan interactively | `/refine <task>`; without a task, `/refine` reads `TASK.md` or asks. |
+| Run an approved plan | `/pipeline-from-plan`; starts from `<cwd>/PLAN.md` and skips planning. |
 | Stop early | Any `PLAN-FAIL`, `BLOCKED`, a second malformed reply, or 5 fix/polish rounds. |
 
 Every run ends with a short user-facing summary: what shipped, the last
@@ -80,21 +95,24 @@ and task ids — never `PLAN.md`, `HANDOFF.md` or `ISSUES.md`.
 | Command | Does |
 |---|---|
 | `/pipeline [task]` | Plan → implement → verify → audit, with the fix loop. Without a task, the brief is `TASK.md`; if neither exists, nothing runs. |
+| `/refine [task]` | Interactively inspect and refine `PLAN.md` with the strong planner model. |
+| `/pipeline-from-plan` | Run the approved `PLAN.md` starting at implementation; never dispatches the planner or rewrites the plan. |
 
 ## Agents
 
 | Agent | Mode | Model | Role |
 |---|---|---|---|
 | `orchestrator` | primary | own role | Zero-read router: parses one-line protocol replies and follows the state machine. Never reads artifacts or code; never edits. `read`/`bash` allowed for Zen free-tier compatibility. |
+| `relay-planner` | primary | = planner | Interactive planning front end. Inspects the project, asks only blocking questions through OpenCode’s question UI, and updates `PLAN.md`; never dispatches or implements. |
 | `planner` | subagent | good | Writes the blueprint (`PLAN.md`) with exact signatures, step logic, wiring, edge cases, acceptance criteria and a test plan; creates `AGENTS.md` only if missing. Replies `PLAN: ok`. |
 | `implementer` | subagent | fast | Fills in the entire blueprint in one session, writes `HANDOFF.md`. Never redesigns interfaces, never writes tests, never uses git. Resumed for fixes (`ISSUES.md`); replies `IMPL: ok` / `BLOCKED`. |
 | `verifier` | subagent | = planner | Fresh session: tests from the plan first, then spec/quality review, then fixes small/medium findings itself, appending everything to `ISSUES.md`. Re-check, audit (read-only) and fix modes. Replies `VERIFY` / `AUDIT` / `FIXED`. |
 | `watcher` | subagent | = verifier | Read-only supervisor for the running implementer. Answers `ask_supervisor` with ≤2 sentences of direction, and powers the passive advisories. Never edits. |
 
-The four subagents are `hidden: true`, so ordinary `build`/`plan` sessions do
-not see them in the subagent catalog and pick their own workflow. The
-orchestrator still dispatches them by ID, and `/pipeline` is the only entry
-point.
+The four pipeline subagents are `hidden: true`, so ordinary `build`/`plan`
+sessions do not see them in the subagent catalog and pick their own workflow.
+The orchestrator still dispatches them by ID. `/pipeline` starts the one-shot
+route; `/refine` and `/pipeline-from-plan` provide the approved-plan route.
 
 All prompts end with the same terse voice contract.
 
@@ -163,6 +181,7 @@ gitignored `agent.local/` and links it into `~/.config/opencode/agent`.
 Defaults: verifier → planner, orchestrator → planner, watcher → verifier;
 planner/verifier/watcher think at effort `medium`, implementer and
 orchestrator think off (`reasoningEffort: none`, `enable_thinking: false`).
+`relay-planner.md` reuses the planner model and reasoning selection.
 
 ```bash
 python3 scripts/set-models.py                   # interactive picker (models + thinking)
@@ -206,7 +225,8 @@ grep -R "__.*_MODEL__\|_OPTIONS__\|__IF" agent.local   # must print nothing
 `node --test` covers V1 and V2 plugin behavior with mock contexts — no models or
 network. After changing OpenCode versions, verify the real plugin loader in a
 scratch project: run `opencode`, then `/pipeline <task>`, and inspect
-`PLAN.md`, `HANDOFF.md` and `ISSUES.md`.
+`PLAN.md`, `HANDOFF.md` and `ISSUES.md`. Also verify `/refine <task>` asks only
+when needed and `/pipeline-from-plan` starts at the implementer.
 
 ## Design notes
 

@@ -48,6 +48,18 @@ it **once** with the K brief for its family (below), using its saved
 `task_id`, then parse the resumed reply. If that reply is also malformed, stop
 and report both replies. Never guess a status, never continue a child twice.
 
+## Entry mode
+
+Choose the entry mode once from the command prompt that started this run:
+
+- If its first non-empty line is exactly `ENTRY: approved-plan`, verify that
+  `<T>/PLAN.md` exists with `glob` or `list` only, never read it, and start at
+  2. Never dispatch the planner or rewrite `PLAN.md`. If `PLAN.md` is missing,
+  stop and ask for it.
+- Otherwise start at 1 and run the planner normally. The marker has no meaning
+  anywhere else in the prompt, including inside a quoted user task or a later
+  steering message.
+
 ## State machine
 
 1. **plan** — dispatch `@planner` (template P). `PLAN: ok` → 2.

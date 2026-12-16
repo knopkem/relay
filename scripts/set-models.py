@@ -7,7 +7,9 @@ The repository stores placeholders (`__ORCHESTRATOR_MODEL__`,
 to gitignored `models.local.json` and rendered into gitignored `agent.local/`,
 which is symlinked into `~/.config/opencode/agent` (replacing any existing
 agent-dir symlink). Unset roles default: verifier -> planner,
-orchestrator -> planner, watcher -> verifier.
+orchestrator -> planner, watcher -> verifier. Every Markdown file in `agent/`
+must reuse exactly one existing role's model placeholder and options marker;
+for example, `relay-planner.md` reuses the planner selection.
 
 Roles:
     orchestrator -> orchestrator.md
@@ -253,22 +255,32 @@ def render(selection, link=True):
             "to enable it.",
             file=sys.stderr,
         )
+
+    for role, name in ROLE_FILES.items():
+        path = TEMPLATE_DIR / name
+        if not path.exists():
+            sys.exit(f"error: required agent template {path} is missing")
+
     written = []
-    for role in ROLES:
-        name = ROLE_FILES[role]
-        text = (TEMPLATE_DIR / name).read_text()
+    for path in sorted(TEMPLATE_DIR.glob("*.md")):
+        text = path.read_text()
+        used_roles = [role for role, token in ROLE_TOKENS.items() if token in text]
+        if len(used_roles) != 1:
+            sys.exit(
+                f"error: {path}: expected exactly one role model placeholder, "
+                f"found {len(used_roles)}"
+            )
+        role = used_roles[0]
         token = ROLE_TOKENS[role]
-        if token not in text:
-            sys.exit(f"error: {TEMPLATE_DIR / name}: no {token} placeholder")
-        text = text.replace(token, roles[role])
         marker = OPTIONS_MARKERS[role]
         if marker not in text:
-            sys.exit(f"error: {TEMPLATE_DIR / name}: no {marker} placeholder")
+            sys.exit(f"error: {path}: no {marker} placeholder")
+        text = text.replace(token, roles[role])
         text = text.replace(marker, render_options(selection, role))
         if MODEL_TOKEN.search(text):
-            sys.exit(f"error: {TEMPLATE_DIR / name}: unresolved model placeholder")
-        (OUT_DIR / name).write_text(text)
-        written.append((name, roles[role]))
+            sys.exit(f"error: {path}: unresolved model placeholder")
+        (OUT_DIR / path.name).write_text(text)
+        written.append((path.name, roles[role]))
 
     print(f"rendered {len(written)} agents -> {OUT_DIR}")
     for name, model in written:
