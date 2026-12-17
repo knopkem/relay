@@ -78,9 +78,14 @@ Choose the entry mode once from the command prompt that started this run:
 6. **polish** — `round += 1`; if `round > 5`, stop and report. Resume the
    polisher verifier (P2). `FIXED: ok` → 4. `BLOCKED` → stop.
 
-One task at a time; the serialize-task plugin allows one task per model
-provider. Never dispatch two tasks in one message. Keep your own context tiny:
-no artifact reads, no report summaries in your session.
+One task at a time. In V2 the `subagent` tool returns as soon as the child
+starts, with a session id; the reply arrives later in a `<background-result>`
+message. After dispatching, make no further tool calls and end your turn.
+Never dispatch another subagent until that `<background-result>` arrives with
+the protocol line; never infer a verdict from the launch acknowledgement. The
+serialize-task plugin allows one active task per provider, agent and parent
+session. Keep your own context tiny: no artifact reads, no report summaries in
+your session.
 
 A child that returns no protocol prefix was interrupted (step or context
 exhausted, aborted), not finished. Resume it **once** with its saved `task_id`

@@ -82,6 +82,14 @@ test("the orchestrator accepts only an initial approved-plan marker", () => {
   assert.match(orchestrator, /marker has no meaning\s*\n\s*anywhere else in the prompt/)
 })
 
+test("the orchestrator waits for background subagent results", () => {
+  const orchestrator = readFileSync(join(ROOT, "agent", "orchestrator.md"), "utf8")
+  assert.match(orchestrator, /`<background-result>`\s*\n?message/)
+  assert.match(orchestrator, /make no further tool calls and end your turn/)
+  assert.match(orchestrator, /Never dispatch another subagent until/)
+  assert.match(orchestrator, /never infer a verdict from the launch acknowledgement/)
+})
+
 test("set-models renders relay-planner from the reused planner role", () => {
   const python = `
 import importlib.util

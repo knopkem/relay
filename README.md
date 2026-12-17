@@ -143,8 +143,8 @@ Modes: `RELAY_SUPERVISE=off` (disable), `advisory` (canned nudges only),
 
 ### Loop breaker — `plugins/loop-breaker.js`
 
-Aborts near-duplicate tool calls — same action 3× in a row, identical output
-3×, or 15 consecutive edits to one file without running a command — so the fast
+Aborts near-duplicate tool calls — same action 3× in a row, identical failure
+output 3×, or 15 consecutive edits to one file without running a command — so the fast
 model cannot loop indefinitely. Aborts accumulate per session: after 10 aborts
 the session is locked (every tool call is rejected with an instruction to reply
 `BLOCKED`), and the first call after the lock also aborts the session via the
@@ -164,8 +164,9 @@ untouched. Disable with `RELAY_WRITE_GUARD=off`.
 
 ### One task per model — `plugins/serialize-task.js`
 
-A `task`/`subagent` may start only when both its model provider and its agent
-type are free.
+A `task`/`subagent` may start only when its model provider, its agent type,
+and its Relay parent session are free. Background V2 subagents keep their locks
+until the child session finishes or delivers its result.
 
 ### Compaction ledger — `plugins/compaction-ledger.js`
 
@@ -202,8 +203,10 @@ fine and is the default.
 native V2 entrypoints. `./scripts/install.sh` renders the agents, links
 `command/` and links every `plugins/*.js` into
 `~/.config/opencode/plugins/`. It is idempotent, never clobbers real files,
-prunes only its own dead links, and supports `--dry-run`. Manual install and
-flag reference: [INSTALL.md](INSTALL.md).
+prunes only its own dead links, and supports `--dry-run`. After changing Relay
+sources, run `./scripts/reload.sh` to re-render/link and restart OpenCode's
+background service (plugins are loaded by that persistent process, not the
+TUI). Manual install and flag reference: [INSTALL.md](INSTALL.md).
 
 To uninstall, remove the symlinks under `~/.config/opencode/{agent,command,
 plugins}` that point into this repo, then restart OpenCode.

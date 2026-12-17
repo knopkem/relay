@@ -4,8 +4,8 @@
 // plugin normalizes arguments (pipes, redirects, `cd ... &&` prefixes) and
 // also catches:
 //   - the same action run 3x consecutively,
-//   - the same action producing identical output 3x, even when interleaved
-//     with other calls,
+//   - the same action producing identical failure output 3x, even when
+//     interleaved with other calls,
 //   - EDIT_RUN_LIMIT consecutive edits to one file with no other call
 //     in between.
 // Each abort surfaces as a tool error telling the model to change approach
@@ -161,6 +161,15 @@ function normalizeOutput(text) {
   return lines.join("\n")
 }
 
+const FAILURE_OUTPUT_RE =
+  /^\s*(?:error(?:\[[A-Z0-9]+\])?:|FAILED\b|FAIL\b|failures?:|panicked at|thread .* panicked|Traceback \(most recent call last\)|npm ERR!|fatal:|AssertionError|[\w.$]*(?:Exception|Error):)|\b(?:ENOENT|EACCES|EPERM|ENOTFOUND)\b|No such file or directory|command not found/
+
+function looksLikeFailure(text) {
+  return String(text)
+    .split(/\r?\n/)
+    .some((line) => FAILURE_OUTPUT_RE.test(line))
+}
+
 function labelFor(tool, args) {
   if (tool === "bash") {
     return `bash: ${truncate(normalizeCommand(args.command ?? ""))}`
@@ -311,6 +320,10 @@ const LoopBreaker = async ({ client } = {}) => {
       if (!text) return
       const state = stateFor(input?.sessionID ?? "global")
       const fp = fingerprintOf(tool, args)
+      if (!looksLikeFailure(text)) {
+        state.results.delete(fp)
+        return
+      }
       const h = hash(normalizeOutput(text))
       const prev = state.results.get(fp)
       state.results.set(fp, {
@@ -389,5 +402,6 @@ LoopBreaker.__test = {
   TRIP_LIMIT,
   normalizeCommand,
   normalizeOutput,
+  looksLikeFailure,
   fingerprintOf,
 }

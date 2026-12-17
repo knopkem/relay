@@ -1,9 +1,7 @@
-// One task per model. Each LLM provider serves a single session at a time, so
-// a task may only start when both its model provider and its agent type are
-// free. This keeps a single-model setup ("one model does everything") fully
-// serial, while a split setup (builder on one box, planner/reviewer on
-// another) may pipeline review(N) with coding(N+1) — but never two coders,
-// because the agent type is reserved too.
+// One task per Relay parent. Each LLM provider serves a single session at a
+// time, an agent type serves one task at a time, and a Relay parent session
+// (such as the orchestrator) may have only one active subagent, so the state
+// machine cannot dispatch verify/audit before the previous result arrives.
 //
 // The provider comes from the subagent's rendered frontmatter
 // (`model: provider/model-id`) in the opencode config agent directory, so
@@ -15,6 +13,11 @@
 // or a cancel). The `event` hook therefore also releases on tool parts that
 // reach a terminal state; without it those calls leak their lock until the
 // stale sweep and block every later task on the same provider.
+//
+// V2 subagent launches are backgrounded: `tool.execute.after` fires as soon as
+// the child is started, with result metadata `{ sessionID, status: "running" }`.
+// Keep the locks in that case until the child session reaches a terminal
+// event, idle, or delivers its background result to the parent.
 
 import fs from "node:fs"
 import os from "node:os"
@@ -30,6 +33,15 @@ import { defineRelayPlugin, registerV2Base } from "./lib/plugin-entrypoint.js"
 const STALE_MS = 2 * 60 * 60 * 1000
 const running = new Map()
 const calls = new Map()
+const childCalls = new Map()
+
+const CHILD_DONE_EVENTS = new Set([
+  "session.execution.succeeded",
+  "session.execution.failed",
+  "session.execution.interrupted",
+  "session.idle",
+  "session.deleted",
+])
 
 function configDir() {
   if (process.env.OPENCODE_CONFIG_DIR) return process.env.OPENCODE_CONFIG_DIR
@@ -50,9 +62,11 @@ function providerOf(agent) {
   }
 }
 
-function keysFor(agent) {
+function keysFor(agent, sessionID) {
   const name = agent || "unknown"
-  return [`model:${providerOf(name)}`, `agent:${name}`]
+  const keys = [`model:${providerOf(name)}`, `agent:${name}`]
+  if (sessionID) keys.push(`session:${sessionID}`)
+  return keys
 }
 
 function release(keys, callID) {
@@ -66,20 +80,67 @@ function release(keys, callID) {
   }
 }
 
+function forgetChild(record, callID) {
+  if (!record?.childSessionID) return
+  if (childCalls.get(record.childSessionID) === callID) {
+    childCalls.delete(record.childSessionID)
+  }
+}
+
+function releaseCall(callID) {
+  if (!callID) return
+  const record = calls.get(callID)
+  if (!record) return
+  release(record.keys, callID)
+  forgetChild(record, callID)
+  calls.delete(callID)
+}
+
 function sweep() {
   const cutoff = Date.now() - STALE_MS
   for (const [key, entry] of running) {
     if (entry.at < cutoff) running.delete(key)
   }
-  for (const [callID, keys] of calls) {
-    if (!keys.some((key) => running.has(key))) calls.delete(callID)
+  for (const [callID, record] of calls) {
+    if (!record.keys.some((key) => running.has(key))) {
+      forgetChild(record, callID)
+      calls.delete(callID)
+    }
   }
 }
 
 function label(key) {
-  return key.startsWith("model:")
-    ? `model "${key.slice(6)}"`
-    : `agent "${key.slice(6)}"`
+  if (key.startsWith("model:")) return `model "${key.slice(6)}"`
+  if (key.startsWith("agent:")) return `agent "${key.slice(6)}"`
+  return `parent session "${key.slice(8)}"`
+}
+
+function backgroundChild(metadata, text = "") {
+  if (!metadata || typeof metadata !== "object") return null
+  if (metadata.status !== "running") return null
+  if (typeof metadata.sessionID === "string" && metadata.sessionID) {
+    return metadata.sessionID
+  }
+  const match = String(text).match(/sessionID:\s*([A-Za-z0-9_]+)/)
+  return match ? match[1] : null
+}
+
+function rememberBackground(callID, childSessionID) {
+  if (!callID || !childSessionID) return false
+  const record = calls.get(callID)
+  if (!record) return false
+  record.childSessionID = childSessionID
+  childCalls.set(childSessionID, callID)
+  return true
+}
+
+function eventSessionID(event) {
+  return (
+    event?.data?.sessionID ??
+    event?.properties?.sessionID ??
+    event?.properties?.info?.id ??
+    event?.properties?.info?.sessionID
+  )
 }
 
 function isTerminalTaskPart(part) {
@@ -96,7 +157,7 @@ const OneTaskPerModel = async () =>
       if (input?.tool !== "task") return
       if (!isRelaySession(input?.sessionID)) return
       const agent = output?.args?.subagent_type ?? output?.args?.agent ?? ""
-      const keys = keysFor(agent)
+      const keys = keysFor(agent, input?.sessionID)
       sweep()
       const busy = keys.filter((key) => running.has(key))
       if (busy.length) {
@@ -106,39 +167,66 @@ const OneTaskPerModel = async () =>
       }
       const now = Date.now()
       for (const key of keys) running.set(key, { at: now, callID: input.callID })
-      if (input.callID) calls.set(input.callID, keys)
+      if (input.callID) {
+        calls.set(input.callID, { keys, childSessionID: null })
+      }
     },
     "tool.execute.after": async (input, output) => {
       if (input?.tool !== "task") return
-      let keys = input.callID ? calls.get(input.callID) : undefined
-      if (!keys) {
+      const callID = input?.callID
+      const record = callID ? calls.get(callID) : undefined
+      if (!record) {
         const agent =
           input?.args?.subagent_type ??
           output?.args?.subagent_type ??
           output?.args?.agent
-        if (agent) keys = keysFor(agent)
-      }
-      if (keys) release(keys, input.callID)
-      if (input?.callID) calls.delete(input.callID)
-    },
-    event: async ({ event }) => {
-      if (
-        event?.type === "session.tool.success" ||
-        event?.type === "session.tool.failed"
-      ) {
-        const callID = event.data?.id
-        const keys = callID ? calls.get(callID) : undefined
-        if (keys) release(keys, callID)
-        if (callID) calls.delete(callID)
+        if (agent) {
+          release(keysFor(agent, input?.sessionID), callID)
+        }
         return
       }
-      if (event?.type !== "message.part.updated") return
+      const child = backgroundChild(output?.metadata, output?.output)
+      if (child && rememberBackground(callID, child)) return
+      releaseCall(callID)
+    },
+    event: async ({ event } = {}) => {
+      const type = event?.type
+      if (CHILD_DONE_EVENTS.has(type)) {
+        const sessionID = eventSessionID(event)
+        const callID = sessionID ? childCalls.get(sessionID) : undefined
+        if (callID) releaseCall(callID)
+        return
+      }
+      if (type === "session.synthetic") {
+        const childSessionID = event.data?.metadata?.childID
+        const callID = childSessionID
+          ? childCalls.get(childSessionID)
+          : undefined
+        if (callID) releaseCall(callID)
+        return
+      }
+      if (type === "session.tool.success" || type === "session.tool.failed") {
+        const callID = event.data?.id
+        if (!callID) return
+        if (type === "session.tool.failed") {
+          releaseCall(callID)
+          return
+        }
+        const child = backgroundChild(event.data?.metadata)
+        if (child && rememberBackground(callID, child)) return
+        if (calls.get(callID)?.childSessionID) return
+        releaseCall(callID)
+        return
+      }
+      if (type !== "message.part.updated") return
       const part = event.properties?.part
       if (!isTerminalTaskPart(part)) return
-      const keys = part.callID ? calls.get(part.callID) : undefined
-      if (!keys) return
-      release(keys, part.callID)
-      calls.delete(part.callID)
+      const callID = part.callID
+      if (!callID) return
+      const child = backgroundChild(part.state?.metadata)
+      if (child && rememberBackground(callID, child)) return
+      if (calls.get(callID)?.childSessionID) return
+      releaseCall(callID)
     },
   })
 
@@ -152,11 +240,8 @@ export default defineRelayPlugin({
       ...plugin,
       event: async ({ event }) => {
         await plugin.event({ event })
-        if (
-          event?.type === "session.tool.success" ||
-          event?.type === "session.tool.failed"
-        ) {
-          activeCalls.delete(event.data?.id)
+        for (const callID of activeCalls) {
+          if (!calls.has(callID)) activeCalls.delete(callID)
         }
       },
     }
@@ -170,16 +255,16 @@ export default defineRelayPlugin({
             activeCalls.add(input.callID)
           }
         },
-        onAfter: (_event, input) => activeCalls.delete(input.callID),
+        onAfter: (_event, input) => {
+          if (input.callID && !calls.has(input.callID)) {
+            activeCalls.delete(input.callID)
+          }
+        },
       },
     )
     return () => {
       cleanup()
-      for (const callID of activeCalls) {
-        const keys = calls.get(callID)
-        if (keys) release(keys, callID)
-        calls.delete(callID)
-      }
+      for (const callID of activeCalls) releaseCall(callID)
       activeCalls.clear()
     }
   },

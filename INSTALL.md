@@ -20,8 +20,10 @@ The script renders the agents (running `set-models.py` for you if
 overwrites real files, prunes only symlinks it owns, and accepts `--dry-run`.
 It checks that `@opencode/plugin` is resolvable before changing the install.
 Relay exposes native V2 plugin definitions and V1 `server` entrypoints;
-object-form V1 plugins require OpenCode 1.18.29 or newer. Restart OpenCode
-afterwards.
+object-form V1 plugins require OpenCode 1.18.29 or newer. After changing Relay
+sources, run `./scripts/reload.sh`: it runs the install step, then
+`opencode service restart` so the persistent background server reloads the
+plugins (restarting only the TUI is not enough).
 
 `set-models.py` prompts for `planner`, `implementer`, then `orchestrator`
 (default: planner), `verifier` (default: planner) and `watcher` (default:

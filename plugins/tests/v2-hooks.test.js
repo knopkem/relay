@@ -174,6 +174,92 @@ test("V2 task completion events release subagent locks", async () => {
   }
 })
 
+test("V2 background subagent holds locks until its child session completes", async () => {
+  const config = tempDir("relay-v2-config-")
+  fs.mkdirSync(path.join(config, "agent"))
+  fs.writeFileSync(
+    path.join(config, "agent", "builder.md"),
+    "model: provider/model-x\n",
+  )
+  fs.writeFileSync(
+    path.join(config, "agent", "planner.md"),
+    "model: provider/model-y\n",
+  )
+  const previous = process.env.OPENCODE_CONFIG_DIR
+  process.env.OPENCODE_CONFIG_DIR = config
+  const { ctx, toolHooks, stream } = createV2Context()
+  try {
+    const cleanup = await OneTaskPerModel.setup(ctx)
+    const before = toolHooks.get("execute.before")
+    const after = toolHooks.get("execute.after")
+    await before({
+      tool: "subagent",
+      sessionID: "v2_bg",
+      agent: "orchestrator",
+      id: "bg-1",
+      input: { agent: "builder" },
+    })
+    await after({
+      tool: "subagent",
+      sessionID: "v2_bg",
+      agent: "orchestrator",
+      id: "bg-1",
+      status: "completed",
+      input: { agent: "builder" },
+      result: {
+        content: "working in the background",
+        metadata: { sessionID: "v2_child_bg", status: "running" },
+      },
+    })
+    stream.push({
+      type: "session.tool.success",
+      data: {
+        sessionID: "v2_bg",
+        id: "bg-1",
+        metadata: { sessionID: "v2_child_bg", status: "running" },
+      },
+    })
+    await new Promise((resolve) => setImmediate(resolve))
+    await assert.rejects(
+      () =>
+        before({
+          tool: "subagent",
+          sessionID: "v2_bg",
+          agent: "orchestrator",
+          id: "bg-2",
+          input: { agent: "planner" },
+        }),
+      /already running a task/,
+    )
+    stream.push({
+      type: "session.execution.succeeded",
+      data: { sessionID: "v2_child_bg" },
+    })
+    await new Promise((resolve) => setImmediate(resolve))
+    await before({
+      tool: "subagent",
+      sessionID: "v2_bg",
+      agent: "orchestrator",
+      id: "bg-3",
+      input: { agent: "planner" },
+    })
+    await after({
+      tool: "subagent",
+      sessionID: "v2_bg",
+      agent: "orchestrator",
+      id: "bg-3",
+      status: "completed",
+      input: { agent: "planner" },
+      result: { content: "done" },
+    })
+    await cleanup()
+  } finally {
+    if (previous === undefined) delete process.env.OPENCODE_CONFIG_DIR
+    else process.env.OPENCODE_CONFIG_DIR = previous
+    fs.rmSync(config, { recursive: true, force: true })
+  }
+})
+
 test("V2 compaction ledger uses the session's project directory", async () => {
   const pluginDirectory = tempDir("relay-v2-plugin-")
   const projectDirectory = tempDir("relay-v2-project-")

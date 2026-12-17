@@ -288,12 +288,29 @@ test("loop breaker: same replace target variants share a fingerprint", async () 
     needle: "fn test_rock_falls\\(\\) \\{.*?\\n    \\}",
   }
   for (const repl of ["one", "two", "three"]) {
-    await after(plugin, input, { args: { ...base, repl }, output: "OK" })
+    await after(plugin, input, {
+      args: { ...base, repl },
+      output: "Error: replacement target not found",
+    })
   }
   await assert.rejects(
     () => before(plugin, input, { ...base, repl: "four" }),
     /identical output 3 times/,
   )
+})
+
+test("loop breaker: repeated passing output never aborts or ratchets", async () => {
+  const plugin = await LoopBreaker()
+  const input = { tool: "bash", sessionID: "lb_pass" }
+  const args = { command: "npm run typecheck" }
+  const output = {
+    args,
+    output: "\n> emberfall@0.1.0 typecheck\n> tsc --noEmit\n\n",
+  }
+  for (let i = 0; i < 5; i += 1) {
+    await after(plugin, input, output)
+  }
+  await before(plugin, input, args)
 })
 
 test("loop breaker: non-Relay sessions are never guarded", async () => {
