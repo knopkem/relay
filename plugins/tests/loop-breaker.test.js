@@ -37,15 +37,18 @@ test("loop breaker: normalized commands share a fingerprint", async () => {
   )
 })
 
-test("loop breaker: five consecutive edits to one file throw until a command runs", async () => {
+const EDIT_RUN_LIMIT = LoopBreaker.__test.EDIT_RUN_LIMIT
+
+test("loop breaker: consecutive edits to one file throw at EDIT_RUN_LIMIT until a command runs", async () => {
+  assert.equal(EDIT_RUN_LIMIT, 15)
   const plugin = await LoopBreaker()
   const input = { tool: "edit", sessionID: "lb_edit" }
-  for (let i = 0; i < 4; i += 1) {
+  for (let i = 0; i < EDIT_RUN_LIMIT - 1; i += 1) {
     await before(plugin, input, { filePath: "src/a.ts", content: `v${i}` })
   }
   await assert.rejects(
     () => before(plugin, input, { filePath: "src/a.ts", content: "v5" }),
-    /5 consecutive edits/,
+    new RegExp(`${EDIT_RUN_LIMIT} consecutive edits`),
   )
   await before(plugin, { tool: "bash", sessionID: "lb_edit" }, { command: "node --test" })
   await before(plugin, input, { filePath: "src/a.ts", content: "v6" })
@@ -54,12 +57,12 @@ test("loop breaker: five consecutive edits to one file throw until a command run
 test("loop breaker: a read resets the edit run and is never blocked by it", async () => {
   const plugin = await LoopBreaker()
   const input = { tool: "edit", sessionID: "lb_edit_read" }
-  for (let i = 0; i < 4; i += 1) {
+  for (let i = 0; i < EDIT_RUN_LIMIT - 1; i += 1) {
     await before(plugin, input, { filePath: "src/a.ts", content: `v${i}` })
   }
   await assert.rejects(
     () => before(plugin, input, { filePath: "src/a.ts", content: "v5" }),
-    /5 consecutive edits/,
+    new RegExp(`${EDIT_RUN_LIMIT} consecutive edits`),
   )
   await before(
     plugin,
@@ -122,7 +125,7 @@ test("loop breaker: read-only commands are blocked but never ratchet toward the 
 test("loop breaker: the implementer edit-run abort asks for checks and HANDOFF.md", async () => {
   const plugin = await LoopBreaker()
   const input = { tool: "edit", sessionID: "lb_impl_edit" }
-  for (let i = 0; i < 4; i += 1) {
+  for (let i = 0; i < EDIT_RUN_LIMIT - 1; i += 1) {
     await before(plugin, input, { filePath: "src/a.ts", content: `v${i}` })
   }
   await assert.rejects(
@@ -139,7 +142,7 @@ test("loop breaker: the planner edit-run abort asks for one whole-file write", a
   const plugin = await LoopBreaker()
   rememberAgent("lb_planner_edit", "planner")
   const input = { tool: "edit", sessionID: "lb_planner_edit" }
-  for (let i = 0; i < 4; i += 1) {
+  for (let i = 0; i < EDIT_RUN_LIMIT - 1; i += 1) {
     await plugin["tool.execute.before"](input, {
       args: { filePath: "PLAN.md", oldString: `s${i}`, newString: `t${i}` },
     })
@@ -302,4 +305,16 @@ test("loop breaker: non-Relay sessions are never guarded", async () => {
   await plugin["tool.execute.before"](input, { args })
   await plugin["tool.execute.before"](input, { args })
   await plugin["tool.execute.before"](input, { args })
+})
+
+test("loop breaker: RELAY_LOOP_BREAKER=off disables the hooks", async () => {
+  const previous = process.env.RELAY_LOOP_BREAKER
+  process.env.RELAY_LOOP_BREAKER = "off"
+  try {
+    const plugin = await LoopBreaker()
+    assert.equal(plugin["tool.execute.before"], undefined)
+  } finally {
+    if (previous === undefined) delete process.env.RELAY_LOOP_BREAKER
+    else process.env.RELAY_LOOP_BREAKER = previous
+  }
 })

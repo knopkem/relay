@@ -144,12 +144,13 @@ Modes: `RELAY_SUPERVISE=off` (disable), `advisory` (canned nudges only),
 ### Loop breaker — `plugins/loop-breaker.js`
 
 Aborts near-duplicate tool calls — same action 3× in a row, identical output
-3×, or 5 consecutive edits to one file without running a command — so the fast
-model cannot loop indefinitely. Aborts accumulate per session: after 5 aborts
+3×, or 15 consecutive edits to one file without running a command — so the fast
+model cannot loop indefinitely. Aborts accumulate per session: after 10 aborts
 the session is locked (every tool call is rejected with an instruction to reply
 `BLOCKED`), and the first call after the lock also aborts the session via the
 client, so a model that ignores the errors is stopped instead of spinning.
-Thresholds are constants at the top of the file.
+Thresholds are constants at the top of the file. Disable with
+`RELAY_LOOP_BREAKER=off`.
 
 ### Write guard — `plugins/write-guard.js`
 

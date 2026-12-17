@@ -6,7 +6,8 @@
 //   - the same action run 3x consecutively,
 //   - the same action producing identical output 3x, even when interleaved
 //     with other calls,
-//   - 5 consecutive edits to one file with no other call in between.
+//   - EDIT_RUN_LIMIT consecutive edits to one file with no other call
+//     in between.
 // Each abort surfaces as a tool error telling the model to change approach
 // or report the blocker, which breaks variation loops that doom_loop misses.
 //
@@ -47,8 +48,8 @@ import { defineRelayPlugin, registerV2Base } from "./lib/plugin-entrypoint.js"
 
 const SAME_ACTION_LIMIT = 3
 const RESULT_REPEAT_LIMIT = 3
-const EDIT_RUN_LIMIT = 5
-const TRIP_LIMIT = 5
+const EDIT_RUN_LIMIT = 15
+const TRIP_LIMIT = 10
 const MAX_SESSIONS = 64
 const MAX_RESULTS = 32
 const MAX_COUNTED = 256
@@ -214,6 +215,10 @@ function trip(state, fingerprint, message, agent, { ratchet = true } = {}) {
 }
 
 const LoopBreaker = async ({ client } = {}) => {
+  if (String(process.env.RELAY_LOOP_BREAKER ?? "").toLowerCase() === "off") {
+    return {}
+  }
+
   async function abortSession(sessionID) {
     if (!client || !sessionID) return
     try {
