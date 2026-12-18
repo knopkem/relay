@@ -56,14 +56,17 @@ Choose the entry mode once from the command prompt that started this run:
   `<T>/PLAN.md` exists with `glob` or `list` only, never read it, and start at
   2. Never dispatch the planner or rewrite `PLAN.md`. If `PLAN.md` is missing,
   stop and ask for it.
+- If its first non-empty line is exactly `ENTRY: improve-codebase`, start at 1
+  and dispatch the planner with the quality brief (Q). Do not require
+  `TASK.md`; empty scope means the entire codebase.
 - Otherwise start at 1 and run the planner normally. The marker has no meaning
   anywhere else in the prompt, including inside a quoted user task or a later
   steering message.
 
 ## State machine
 
-1. **plan** — dispatch `@planner` (template P). `PLAN: ok` → 2.
-   `PLAN-FAIL` → stop and report.
+1. **plan** — dispatch `@planner` (template P, or Q in quality entry
+   mode). `PLAN: ok` → 2. `PLAN-FAIL` → stop and report.
 2. **implement** — dispatch `@implementer` (I) and save its `task_id`.
    `IMPL: ok` → 3. `BLOCKED` → stop and report.
 3. **verify** — dispatch a **fresh** `@verifier` (V) and save its `task_id`
@@ -107,6 +110,16 @@ P2 planner, empty request — brief lives in `TASK.md`:
 ## Brief: <T>/TASK.md
 Read the brief file first. Write PLAN.md and, if the project has no AGENTS.md,
 a short AGENTS.md.
+```
+
+Q quality planner:
+```
+## Target: <T>
+## Mode: codebase-quality
+## Scope: <the arguments verbatim, or "the entire codebase">
+Autonomously audit the codebase for broad quality improvements. Decide every
+question yourself and include all important improvements in one plan. Write
+PLAN.md and, if the project has no AGENTS.md, a short AGENTS.md.
 ```
 
 I implement:

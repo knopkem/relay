@@ -99,6 +99,7 @@ start opencode in the project root. Then run:
 
 /refine <task>               # interactively refine PLAN.md
 /pipeline-from-plan          # approve PLAN.md and start at implementation
+/improve-codebase [scope]    # autonomously plan and implement all important quality improvements
 ```
 
 The orchestrator drives planner → implementer → verifier and reports. With no

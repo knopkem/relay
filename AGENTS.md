@@ -19,7 +19,7 @@ the relevant one before changing behavior.
   reuse an existing role’s placeholders, as `relay-planner.md` does for the
   planner.
 - `command/*.md` — slash commands (`/pipeline`, `/refine`,
-  `/pipeline-from-plan`).
+  `/pipeline-from-plan`, `/improve-codebase`).
 - `plugins/supervise.js` — `ask_supervisor`, canned advisories, prereview.
 - `plugins/loop-breaker.js`, `plugins/write-guard.js`,
   `plugins/serialize-task.js`, `plugins/compaction-ledger.js` — guards; keep
@@ -59,7 +59,9 @@ the relevant one before changing behavior.
   an initial `ENTRY: approved-plan` marker starts at implement and must never
   dispatch the planner or rewrite `PLAN.md`. `/pipeline-from-plan` must stay in
   the current session; a command-child orchestrator cannot launch its own
-  children under OpenCode V2’s default nesting depth.
+  children under OpenCode V2’s default nesting depth. `ENTRY: improve-codebase`
+  selects the autonomous quality brief (Q); empty scope means the whole repo,
+  and it never waits for candidate selection.
 - Plain ESM `.js`, no build step. `@opencode/plugin` is the required runtime
   dependency for V2 definitions; do not add other dependencies without need.
 - Preserve the agents' terse voice contract when editing prompts.

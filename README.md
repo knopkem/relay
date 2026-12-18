@@ -34,6 +34,13 @@ For interactive planning, use:
 /pipeline-from-plan
 ```
 
+For an autonomous codebase-quality pass, use:
+
+```bash
+/improve-codebase
+/improve-codebase src/auth, preserve the public API
+```
+
 ## How a run works
 
 ```
@@ -84,6 +91,7 @@ subagent runs at a time (`serialize-task`).
 | Run the one-shot pipeline | `/pipeline <task>` in the project root; without a task, `/pipeline` reads `TASK.md`. |
 | Refine a plan interactively | `/refine <task>`; without a task, `/refine` reads `TASK.md` or asks. |
 | Run an approved plan | `/pipeline-from-plan`; starts from `<cwd>/PLAN.md` and skips planning. |
+| Improve codebase quality autonomously | `/improve-codebase [scope]`; without a scope, audits the entire codebase. |
 | Stop early | Any `PLAN-FAIL`, `BLOCKED`, a second malformed reply, or 5 fix/polish rounds. |
 
 Every run ends with a short user-facing summary: what shipped, the last
@@ -97,6 +105,22 @@ and task ids — never `PLAN.md`, `HANDOFF.md` or `ISSUES.md`.
 | `/pipeline [task]` | Plan → implement → verify → audit, with the fix loop. Without a task, the brief is `TASK.md`; if neither exists, nothing runs. |
 | `/refine [task]` | Interactively inspect and refine `PLAN.md` with the strong planner model. |
 | `/pipeline-from-plan` | Run the approved `PLAN.md` starting at implementation; never dispatches the planner or rewrites the plan. |
+| `/improve-codebase [scope]` | Autonomously audit for broad quality improvements, put all important ones in one milestone-based `PLAN.md`, then implement and verify. |
+
+## Autonomous codebase quality
+
+`/improve-codebase` reuses the normal mailbox pipeline with a quality-planning
+brief. The planner audits correctness, security, reliability, architecture,
+maintainability, evidence-based performance, and verification gaps. It answers
+every design question from repository evidence, respects project conventions
+and ADRs, and includes every important improvement in one plan without asking
+the user to choose.
+
+Priorities only order milestones. The plan starts with baseline build and test
+commands, keeps each milestone buildable, and maps every finding to acceptance
+criteria and the test plan. Tests remain the verifier's work. A healthy
+repository gets an explicit no-change plan rather than invented cleanup. The
+route creates no HTML, diagrams, or separate candidate report.
 
 ## Agents
 
@@ -104,7 +128,7 @@ and task ids — never `PLAN.md`, `HANDOFF.md` or `ISSUES.md`.
 |---|---|---|---|
 | `orchestrator` | primary | own role | Zero-read router: parses one-line protocol replies and follows the state machine. Never reads artifacts or code; never edits. `read`/`bash` allowed for Zen free-tier compatibility. |
 | `relay-planner` | primary | = planner | Interactive planning front end. Inspects the project, asks only blocking questions through OpenCode’s question UI, and updates `PLAN.md`; never dispatches or implements. |
-| `planner` | subagent | good | Writes the blueprint (`PLAN.md`) with exact signatures, step logic, wiring, edge cases, acceptance criteria and a test plan; creates `AGENTS.md` only if missing. Replies `PLAN: ok`. |
+| `planner` | subagent | good | Writes the blueprint (`PLAN.md`) with exact signatures, step logic, wiring, edge cases, acceptance criteria and a test plan; in quality mode audits and plans all important improvements autonomously. Creates `AGENTS.md` only if missing. Replies `PLAN: ok`. |
 | `implementer` | subagent | fast | Fills in the entire blueprint in one session, writes `HANDOFF.md`. Never redesigns interfaces, never writes tests, never uses git. Resumed for fixes (`ISSUES.md`); replies `IMPL: ok` / `BLOCKED`. |
 | `verifier` | subagent | = planner | Fresh session: tests from the plan first, then spec/quality review, then fixes small/medium findings itself, appending everything to `ISSUES.md`. Re-check, audit (read-only) and fix modes. Replies `VERIFY` / `AUDIT` / `FIXED`. |
 | `watcher` | subagent | = verifier | Read-only supervisor for the running implementer. Answers `ask_supervisor` with ≤2 sentences of direction, and powers the passive advisories. Never edits. |
